@@ -1,6 +1,7 @@
 import React from 'react'
 import Passwords from './Passwords'
 import Random from './Random'
+import Session from './Session'
 import { createTheme, ThemeProvider } from '@mui/material/styles'
 
 const themeDic = {
@@ -48,7 +49,12 @@ export default class App extends React.Component {
       this.setState({ code })
     })
     // 退出插件
-    window.utools.onPluginOut(() => {
+    window.utools.onPluginOut((isKill) => {
+      // 进程结束时页面必然重载，主动作废免密凭证做双保险；
+      // 隐藏到后台维持原行为（组件树卸载，锚点刷新在 Passwords 卸载时进行）
+      if (isKill) {
+        Session.clear('process-killed')
+      }
       this.setState({ code: '' })
     })
     // 主题切换事件

@@ -7,6 +7,8 @@ import AccountArea from './AccountArea'
 import Search from './Search'
 import SnackbarMessage from './SnackbarMessage'
 import ExportDialog from './ExportDialog'
+import GraceSettingDialog from './GraceSettingDialog'
+import Session from './Session'
 
 class Home extends React.Component {
   state = {
@@ -14,7 +16,9 @@ class Home extends React.Component {
     sortedGroup: [],
     searchKey: '',
     snackbarMessage: { key: 0, type: 'info', body: '' },
-    exportData: null
+    exportData: null,
+    graceSettingOpen: false,
+    graceRemaining: 0
   }
 
   handleDetectLive = () => {
@@ -31,7 +35,17 @@ class Home extends React.Component {
     this.detectLiveTimeout = null
   }
 
+  // 免密剩余分钟数（Badge 角标数据源）：挂载、回焦与每 60s 各刷新一次
+  handleGraceTick = () => {
+    this.setState({ graceRemaining: Session.remainingMinutes() })
+  }
+
   componentDidMount () {
+    // 免密剩余时间展示：60s 粒度定时器仅驱动角标刷新（安全判定仍由 Session.restore 惰性完成），
+    // 后台节流只会让展示短暂滞后，回焦立即校正
+    this.handleGraceTick()
+    this.graceTickInterval = setInterval(this.handleGraceTick, 60 * 1000)
+    window.addEventListener('focus', this.handleGraceTick)
     const groups = window.utools.db.allDocs('group/')
     const groupDic = {}
     const groupIds = []
@@ -111,8 +125,10 @@ class Home extends React.Component {
       }
     }
     this.handleClearDetectLiveTimeout()
+    clearInterval(this.graceTickInterval)
     window.removeEventListener('blur', this.handleDetectLive)
     window.removeEventListener('focus', this.handleClearDetectLiveTimeout)
+    window.removeEventListener('focus', this.handleGraceTick)
   }
 
   showMessage = (body, type = 'info') => {
@@ -205,10 +221,14 @@ class Home extends React.Component {
     } else {
       if (result.error && result.name === 'conflict') { // 修改冲突
         const newdoc = window.utools.db.get(account._id)
+        if (!newdoc) {
+          // 文档已被其他端删除（多端同步场景），无法重试，中断并提示，避免解引用 null 白屏
+          return this.alertDbError()
+        }
         account._rev = newdoc._rev
         const retry = window.utools.db.put(account)
         if (retry.ok) {
-          account._rev = result.retry
+          account._rev = retry.rev
         } else {
           this.alertDbError()
         }
@@ -263,8 +283,18 @@ class Home extends React.Component {
     this.setState({ exportData: { group: node } })
   }
 
+  handleOpenGraceSetting = () => {
+    this.setState({ graceSettingOpen: true })
+  }
+
+  handleCloseGraceSetting = () => {
+    this.setState({ graceSettingOpen: false })
+    // 设置变更后立即刷新角标（保存 30 分钟这类操作应即时可见）
+    this.handleGraceTick()
+  }
+
   render () {
-    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData } = this.state
+    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData, graceSettingOpen, graceRemaining } = this.state
     if (!group2Accounts) {
       return (
         <div className='home-loading'>
@@ -298,6 +328,8 @@ class Home extends React.Component {
                       onDelete={this.handleGroupDelete}
                       onCreate={this.handleGroupCreate}
                       onExport={this.handleExport}
+                      onOpenGraceSetting={this.handleOpenGraceSetting}
+                      graceRemaining={graceRemaining}
                       onAppend={this.handleAccountGroupChange}
                       onMove={this.handleGroupMove}
                       onSelect={this.handleGroupSelect}
@@ -323,6 +355,7 @@ class Home extends React.Component {
         )}
         <SnackbarMessage message={snackbarMessage} />
         <ExportDialog data={exportData} showMessage={this.showMessage} group2Accounts={group2Accounts} />
+        <GraceSettingDialog open={graceSettingOpen} onClose={this.handleCloseGraceSetting} onLockNow={this.props.onLockNow} showMessage={this.showMessage} />
       </div>
     )
   }

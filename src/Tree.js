@@ -7,6 +7,7 @@ import EditIcon from '@mui/icons-material/Edit'
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever'
 import IconButton from '@mui/material/IconButton'
 import ArrowCircleDownIcon from '@mui/icons-material/ArrowCircleDown'
+import LockClockIcon from '@mui/icons-material/LockClock'
 
 export default class Tree extends React.Component {
   state={
@@ -135,6 +136,10 @@ export default class Tree extends React.Component {
     if (!selectedKey) return
     const node = this.getNode(selectedKey)
     this.props.onExport(node)
+  }
+
+  handleOpenGraceSetting = () => {
+    this.props.onOpenGraceSetting()
   }
 
   onUpdate = (key, value) => {
@@ -344,6 +349,9 @@ export default class Tree extends React.Component {
             {this.renderTree(this.props.groupTree, 0, '')}
           </TreeRoot>
         </div>
+        {this.props.graceRemaining > 0 && (
+          <div className='tree-grace-status'>免密剩余 {this.props.graceRemaining} 分钟</div>
+        )}
         <div className='tree-footer'>
           <Tooltip title='新增分组' placement='top'>
             <div>
@@ -370,6 +378,13 @@ export default class Tree extends React.Component {
             <div>
               <IconButton tabIndex={-1} disabled={!isDelete} onClick={this.handleDelete} size='small'>
                 <DeleteForeverIcon />
+              </IconButton>
+            </div>
+          </Tooltip>
+          <Tooltip title='免密设置' placement='top'>
+            <div>
+              <IconButton tabIndex={-1} onClick={this.handleOpenGraceSetting} size='small'>
+                <LockClockIcon />
               </IconButton>
             </div>
           </Tooltip>
