@@ -18,6 +18,21 @@ npm run build
 ```
 **uTools 开发者工具** 中将 `dist/plugin.json` 加入到本地开发
 
+### 热更新开发（可选）
+
+开发阶段可启用 dev server 热更新（改前端代码后插件页面自动刷新，无需手动重新构建与刷新）：
+
+```
+npm run serve
+```
+
+然后在 uTools 开发者工具中**重新接入** `dist/plugin.json`（serve 模式构建会自动把 `development.main` 注入 `dist/plugin.json`，指向 `http://127.0.0.1:5173/index.html`；`npm run dev` 与 `npm run build` 均不含该字段）。
+
+注意事项（依据 uTools 官方《调试插件应用》文档）：
+
+- 热更新仅覆盖前端（React 层）代码；`preload.js` 变更无法热更新，需在开发者工具中开启「退出到后台立即结束运行」后重新进入插件
+- `development` 字段仅存在于 `npm run serve` 产出的 dist 中，`npm run build` 会自动剔除，上架包不会包含开发配置
+
 ### 引用的 bcrypt 库
 https://github.com/kelektiv/node.bcrypt.js
 
