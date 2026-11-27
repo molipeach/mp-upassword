@@ -384,9 +384,7 @@ export default class Tree extends React.Component {
           <Tooltip title='免密设置' placement='top'>
             <div>
               <IconButton tabIndex={-1} onClick={this.handleOpenGraceSetting} size='small'>
-                <Badge badgeContent={this.props.graceRemaining > 0 ? this.props.graceRemaining : null} max={Math.max(...GRACE_MINUTES_OPTIONS)} color='primary'>
-                  <LockClockIcon />
-                </Badge>
+                <LockClockIcon />
               </IconButton>
             </div>
           </Tooltip>
