@@ -64,6 +64,7 @@ export default class GraceSettingDialog extends React.Component {
           <TextField
             select
             fullWidth
+            variant='standard'
             label='解锁后免密时长'
             value={minutes}
             onChange={this.handleMinutesChange}
