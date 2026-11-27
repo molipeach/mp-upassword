@@ -205,10 +205,14 @@ class Home extends React.Component {
     } else {
       if (result.error && result.name === 'conflict') { // 修改冲突
         const newdoc = window.utools.db.get(account._id)
+        if (!newdoc) {
+          // 文档已被其他端删除（多端同步场景），无法重试，中断并提示，避免解引用 null 白屏
+          return this.alertDbError()
+        }
         account._rev = newdoc._rev
         const retry = window.utools.db.put(account)
         if (retry.ok) {
-          account._rev = result.retry
+          account._rev = retry.rev
         } else {
           this.alertDbError()
         }
