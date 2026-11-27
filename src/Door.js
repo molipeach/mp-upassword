@@ -4,12 +4,14 @@ import IconButton from '@mui/material/IconButton'
 import Button from '@mui/material/Button'
 import InputBase from '@mui/material/InputBase'
 import Reset from './Reset'
+import PrivacyDialog from './PrivacyDialog'
 
 export default class Door extends React.Component {
   state = {
     fail: false,
     passwordValue: '',
     resetPassword: false,
+    privacyOpen: false,
     isCapsLock: false,
     isComposition: false
   }
@@ -48,15 +50,26 @@ export default class Door extends React.Component {
   }
 
   handleResetClick = () => {
+    // 上报改密页开合状态：改密期间门禁层暂停免密自动恢复
+    this.props.onResetStateChange(true)
     this.setState({ resetPassword: true })
   }
 
   handleResetOut = () => {
+    this.props.onResetStateChange(false)
     this.setState({ resetPassword: false })
   }
 
+  handlePrivacyOpen = () => {
+    this.setState({ privacyOpen: true })
+  }
+
+  handlePrivacyClose = () => {
+    this.setState({ privacyOpen: false })
+  }
+
   render () {
-    const { fail, resetPassword, passwordValue, isCapsLock, isComposition } = this.state
+    const { fail, resetPassword, privacyOpen, passwordValue, isCapsLock, isComposition } = this.state
     if (resetPassword) return <Reset onOut={this.handleResetOut} />
     return (
       <div className={'door-body' + (fail ? ' door-fail' : '')}>
@@ -84,7 +97,9 @@ export default class Door extends React.Component {
         </div>
         <div>
           <Button onClick={this.handleResetClick}>修改开门密码</Button>
+          <Button onClick={this.handlePrivacyOpen}>隐私政策</Button>
         </div>
+        {privacyOpen && <PrivacyDialog onClose={this.handlePrivacyClose} />}
       </div>
     )
   }

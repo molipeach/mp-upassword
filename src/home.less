@@ -351,6 +351,21 @@
   }
 }
 
+// 免密设置弹窗：下拉与说明文字的间距；配色交给 MUI ThemeProvider，不做暗色覆盖
+.grace-dialog-content {
+  & > p {
+    padding-top: 14px;
+    margin-bottom: 0;
+  }
+}
+
+// 隐私政策弹窗：条目间距；配色交给 MUI ThemeProvider，不做暗色覆盖
+.privacy-dialog-content {
+  & > p {
+    padding-bottom: 8px;
+  }
+}
+
 // 暗黑模式
 @media (prefers-color-scheme: dark) {
   @darkBorderColor: #565656;

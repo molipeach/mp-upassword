@@ -7,6 +7,7 @@ import AccountArea from './AccountArea'
 import Search from './Search'
 import SnackbarMessage from './SnackbarMessage'
 import ExportDialog from './ExportDialog'
+import GraceSettingDialog from './GraceSettingDialog'
 
 class Home extends React.Component {
   state = {
@@ -14,7 +15,8 @@ class Home extends React.Component {
     sortedGroup: [],
     searchKey: '',
     snackbarMessage: { key: 0, type: 'info', body: '' },
-    exportData: null
+    exportData: null,
+    graceSettingOpen: false
   }
 
   handleDetectLive = () => {
@@ -267,8 +269,16 @@ class Home extends React.Component {
     this.setState({ exportData: { group: node } })
   }
 
+  handleOpenGraceSetting = () => {
+    this.setState({ graceSettingOpen: true })
+  }
+
+  handleCloseGraceSetting = () => {
+    this.setState({ graceSettingOpen: false })
+  }
+
   render () {
-    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData } = this.state
+    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData, graceSettingOpen } = this.state
     if (!group2Accounts) {
       return (
         <div className='home-loading'>
@@ -302,6 +312,7 @@ class Home extends React.Component {
                       onDelete={this.handleGroupDelete}
                       onCreate={this.handleGroupCreate}
                       onExport={this.handleExport}
+                      onOpenGraceSetting={this.handleOpenGraceSetting}
                       onAppend={this.handleAccountGroupChange}
                       onMove={this.handleGroupMove}
                       onSelect={this.handleGroupSelect}
@@ -327,6 +338,7 @@ class Home extends React.Component {
         )}
         <SnackbarMessage message={snackbarMessage} />
         <ExportDialog data={exportData} showMessage={this.showMessage} group2Accounts={group2Accounts} />
+        <GraceSettingDialog open={graceSettingOpen} onClose={this.handleCloseGraceSetting} onLockNow={this.props.onLockNow} showMessage={this.showMessage} />
       </div>
     )
   }
