@@ -1,11 +1,19 @@
 {
+  "name": "mpupassword",
+  "pluginName": "密码管理器",
+  "version": "1.0.0",
+  "description": "本地加密的密码管理器，支持分组管理、搜索、拖拽排序、明文导出与免密时长设置",
+  "author": "salus_lou",
+  "platform": [
+    "win32"
+  ],
   "main": "index.html",
   "logo": "logo.png",
   "preload": "preload.js",
   "features": [
     {
       "code": "passwords",
-      "explain": "uTools 官方开源、安全、简洁的密码管理器",
+      "explain": "本地加密的密码管理器，支持免密时长设置",
       "cmds": [
         "Passwords",
         "密码管理"

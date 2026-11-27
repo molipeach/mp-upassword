@@ -1,4 +1,9 @@
 {
+  "name": "mp-upassword",
+  "version": "1.0.0",
+  "description": "本地加密的 uTools 密码管理器插件（基于 uTools-Labs/upassword 二次开发）",
+  "author": "salus_lou",
+  "license": "MIT",
   "scripts": {
     "dev": "webpack -w",
     "build": "webpack --mode production"
