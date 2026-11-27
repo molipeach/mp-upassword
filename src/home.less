@@ -351,8 +351,9 @@
   }
 }
 
-// 免密设置弹窗：下拉与说明文字的间距；配色交给 MUI ThemeProvider，不做暗色覆盖
+// 免密设置弹窗：约束最小宽度防文字压缩；下拉与说明文字的间距；配色交给 MUI ThemeProvider，不做暗色覆盖
 .grace-dialog-content {
+  min-width: 320px;
   & > p {
     padding-top: 14px;
     margin-bottom: 0;

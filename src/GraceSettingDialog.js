@@ -5,10 +5,8 @@ import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogContentText from '@mui/material/DialogContentText'
 import DialogTitle from '@mui/material/DialogTitle'
-import FormControl from '@mui/material/FormControl'
-import InputLabel from '@mui/material/InputLabel'
+import TextField from '@mui/material/TextField'
 import MenuItem from '@mui/material/MenuItem'
-import Select from '@mui/material/Select'
 import Session, { GRACE_MINUTES_OPTIONS } from './Session'
 
 // 预设免密时长选项由 Session 的白名单派生（0 表示关闭，默认值，行为与未引入免密功能前一致）
@@ -63,14 +61,17 @@ export default class GraceSettingDialog extends React.Component {
       <Dialog open={open} onClose={onClose}>
         <DialogTitle>免密设置</DialogTitle>
         <DialogContent className='grace-dialog-content'>
-          <FormControl fullWidth size='small'>
-            <InputLabel>解锁后免密时长</InputLabel>
-            <Select value={minutes} label='解锁后免密时长' onChange={this.handleMinutesChange}>
-              {minutesOptions.map(x => (
-                <MenuItem key={x.value} value={x.value}>{x.label}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <TextField
+            select
+            fullWidth
+            label='解锁后免密时长'
+            value={minutes}
+            onChange={this.handleMinutesChange}
+          >
+            {minutesOptions.map(x => (
+              <MenuItem key={x.value} value={x.value}>{x.label}</MenuItem>
+            ))}
+          </TextField>
           <DialogContentText>
             解锁一次后，在免密时长内再次进入插件无需输入开门密码，以离开插件的时刻重新计时。修改开门密码、手动立即锁定或重启 uTools 后需重新输入。
           </DialogContentText>

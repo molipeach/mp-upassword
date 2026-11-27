@@ -8,6 +8,7 @@ import Search from './Search'
 import SnackbarMessage from './SnackbarMessage'
 import ExportDialog from './ExportDialog'
 import GraceSettingDialog from './GraceSettingDialog'
+import Session from './Session'
 
 class Home extends React.Component {
   state = {
@@ -16,7 +17,8 @@ class Home extends React.Component {
     searchKey: '',
     snackbarMessage: { key: 0, type: 'info', body: '' },
     exportData: null,
-    graceSettingOpen: false
+    graceSettingOpen: false,
+    graceRemaining: 0
   }
 
   handleDetectLive = () => {
@@ -33,7 +35,17 @@ class Home extends React.Component {
     this.detectLiveTimeout = null
   }
 
+  // 免密剩余分钟数（Badge 角标数据源）：挂载、回焦与每 60s 各刷新一次
+  handleGraceTick = () => {
+    this.setState({ graceRemaining: Session.remainingMinutes() })
+  }
+
   componentDidMount () {
+    // 免密剩余时间展示：60s 粒度定时器仅驱动角标刷新（安全判定仍由 Session.restore 惰性完成），
+    // 后台节流只会让展示短暂滞后，回焦立即校正
+    this.handleGraceTick()
+    this.graceTickInterval = setInterval(this.handleGraceTick, 60 * 1000)
+    window.addEventListener('focus', this.handleGraceTick)
     const groups = window.utools.db.allDocs('group/')
     const groupDic = {}
     const groupIds = []
@@ -113,8 +125,10 @@ class Home extends React.Component {
       }
     }
     this.handleClearDetectLiveTimeout()
+    clearInterval(this.graceTickInterval)
     window.removeEventListener('blur', this.handleDetectLive)
     window.removeEventListener('focus', this.handleClearDetectLiveTimeout)
+    window.removeEventListener('focus', this.handleGraceTick)
   }
 
   showMessage = (body, type = 'info') => {
@@ -275,10 +289,12 @@ class Home extends React.Component {
 
   handleCloseGraceSetting = () => {
     this.setState({ graceSettingOpen: false })
+    // 设置变更后立即刷新角标（保存 30 分钟这类操作应即时可见）
+    this.handleGraceTick()
   }
 
   render () {
-    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData, graceSettingOpen } = this.state
+    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData, graceSettingOpen, graceRemaining } = this.state
     if (!group2Accounts) {
       return (
         <div className='home-loading'>
@@ -313,6 +329,7 @@ class Home extends React.Component {
                       onCreate={this.handleGroupCreate}
                       onExport={this.handleExport}
                       onOpenGraceSetting={this.handleOpenGraceSetting}
+                      graceRemaining={graceRemaining}
                       onAppend={this.handleAccountGroupChange}
                       onMove={this.handleGroupMove}
                       onSelect={this.handleGroupSelect}

@@ -1,7 +1,7 @@
 // 免密会话模块（模块级单例）
-// 约束：凭证（keyIV）只在解锁成功后存在于内存，绝不落盘（localStorage / 文件 / utools.db 均禁止）；
-// onPluginOut(false) 后页面 JS 上下文不销毁，模块级变量持续有效；进程结束（isKill=true 或 uTools 退出）
-// 后随页面销毁，天然满足「不跨重启」的安全约束。
+// 约束：凭证（keyIV）不写任何持久存储（localStorage / 文件 / utools.db 均禁止）；
+// sessionStorage 是唯一例外（v1.2 修订）：它随 webContents 会话销毁，语义仍为「不跨进程重启」，
+// 仅用于在「页面被宿主重载但进程存活」时恢复会话（方案 9.1.3）。
 // 过期判定只依赖「进入插件 / 窗口聚焦」两个时机的惰性校验（restore），不使用任何定时器，
 // 规避后台页面定时器被节流导致的判定失效。
 
@@ -9,14 +9,70 @@
 export const GRACE_MINUTES_OPTIONS = [0, 1, 5, 10, 30, 60, 120]
 
 const GRACE_STORAGE_KEY = 'graceminutes'
+// sessionStorage 镜像键：仅含可安全落会话存储的字段（unlocked 是易变标记，不镜像）
+const SESSION_MIRROR_KEY = 'upassword.grace.session'
 
 // 凭证结构：{ keyIV, passHash, anchor, unlocked }
 // passHash 绑定解锁时的开门密码哈希，用于作废路径校验；anchor 是最近一次「以解锁态离开」的时间戳（滑动窗口）
 let session = null
 
+// 诊断日志：定位「免密未生效」类问题的关键依据（页面重载 / 作废原因均可从 console 观察）
+const logInfo = (message) => {
+  console.info('[Session] ' + message)
+}
+
+const logWarn = (message, e) => {
+  if (e === undefined) {
+    console.warn('[Session] ' + message)
+    return
+  }
+  console.warn('[Session] ' + message, e)
+}
+
+// 从 sessionStorage 恢复内存凭证（模块加载时执行一次）
+// 恢复后 unlocked=false 起步：重载后的组件树是全新的，须由构造期 restore 校验通过后统一置位
+const revive = () => {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_MIRROR_KEY)
+    if (!raw) return
+    let mirror = null
+    try {
+      mirror = JSON.parse(raw)
+    } catch (e) {
+      window.sessionStorage.removeItem(SESSION_MIRROR_KEY)
+      logWarn('sessionStorage 凭证数据损坏，已丢弃', e)
+      return
+    }
+    if (!mirror || !mirror.keyIV || !mirror.passHash || typeof mirror.anchor !== 'number') {
+      window.sessionStorage.removeItem(SESSION_MIRROR_KEY)
+      logInfo('sessionStorage 凭证字段不完整，已丢弃')
+      return
+    }
+    session = { keyIV: mirror.keyIV, passHash: mirror.passHash, anchor: mirror.anchor, unlocked: false }
+    logInfo('已从 sessionStorage 恢复免密凭证（页面重载场景）')
+  } catch (e) {
+    logWarn('sessionStorage 凭证恢复失败，按无凭证处理', e)
+  }
+}
+
+// 凭证写入 sessionStorage 镜像；sessionStorage 不可用时静默降级为纯内存模式
+const mirror = () => {
+  try {
+    window.sessionStorage.setItem(SESSION_MIRROR_KEY, JSON.stringify({
+      keyIV: session.keyIV,
+      passHash: session.passHash,
+      anchor: session.anchor
+    }))
+  } catch (e) {
+    logWarn('sessionStorage 镜像写入失败，降级为纯内存模式', e)
+  }
+}
+
 // 手动解锁成功：建立凭证
 const start = (keyIV, passHash) => {
   session = { keyIV, passHash, anchor: Date.now(), unlocked: true }
+  mirror()
+  logInfo('免密凭证已建立')
 }
 
 // 失焦自动锁定：仅遮蔽内容，凭证保留，免密期内回焦可自动解锁
@@ -27,14 +83,22 @@ const markLocked = () => {
 // 以解锁态离开插件（退出或切换 feature）：刷新滑动窗口计时锚点；
 // 未处于解锁态（失焦锁定中）时不刷新，锚点维持最近一次解锁态离开的时刻
 const markLeave = () => {
-  if (session && session.unlocked) session.anchor = Date.now()
+  if (session && session.unlocked) {
+    session.anchor = Date.now()
+    mirror()
+  }
 }
 
-// 作废凭证；无凭证时静默返回，避免噪音日志
+// 作废凭证并清除 sessionStorage 镜像；无凭证时静默返回，避免噪音日志
 const clear = (reason) => {
   if (!session) return
-  console.warn('[Session] 免密凭证作废：' + reason)
+  logWarn('免密凭证作废：' + reason)
   session = null
+  try {
+    window.sessionStorage.removeItem(SESSION_MIRROR_KEY)
+  } catch (e) {
+    logWarn('sessionStorage 镜像清除失败', e)
+  }
 }
 
 // 惰性校验唯一入口：通过则返回 keyIV 并恢复解锁态标记（幂等，不消费凭证，重复调用安全）；
@@ -66,16 +130,18 @@ const restore = (minutes, passHash) => {
 const getGraceMinutes = () => {
   try {
     if (typeof window.utools.dbStorage === 'undefined' || typeof window.utools.dbStorage.getItem !== 'function') {
-      console.warn('[Session] 当前 uTools 客户端不支持 dbStorage，免密功能按关闭处理')
+      logWarn('当前 uTools 客户端不支持 dbStorage，免密功能按关闭处理')
       return 0
     }
     const value = window.utools.dbStorage.getItem(GRACE_STORAGE_KEY)
-    if (value === null || value === undefined) return 0
-    if (GRACE_MINUTES_OPTIONS.includes(value)) return value
-    console.warn('[Session] graceminutes 出现非白名单值：' + value + '，按关闭处理')
+    if (value === null || value === undefined || value === '') return 0
+    // Number 归一化：宿主可能把数字存读为字符串，归一后统一过白名单
+    const minutes = Number(value)
+    if (GRACE_MINUTES_OPTIONS.includes(minutes)) return minutes
+    logWarn('graceminutes 出现非白名单值：' + value + '，按关闭处理')
     return 0
   } catch (e) {
-    console.warn('[Session] 读取免密时长设置失败，按关闭处理', e)
+    logWarn('读取免密时长设置失败，按关闭处理', e)
     return 0
   }
 }
@@ -85,4 +151,16 @@ const saveGraceMinutes = (minutes) => {
   window.utools.dbStorage.setItem(GRACE_STORAGE_KEY, minutes)
 }
 
-export default { start, markLocked, markLeave, clear, restore, getGraceMinutes, saveGraceMinutes }
+// 免密剩余分钟数（纯展示，只读不产生任何作废副作用，安全判定仍归 restore）：
+// 无凭证或免密关闭返回 0
+const remainingMinutes = () => {
+  const minutes = getGraceMinutes()
+  if (!session || !(minutes > 0)) return 0
+  return Math.max(0, Math.ceil((session.anchor + minutes * 60 * 1000 - Date.now()) / 60000))
+}
+
+// 模块加载即尝试恢复：覆盖「页面被宿主重载但进程存活」场景
+revive()
+logInfo('模块初始化' + (session ? '（含恢复凭证）' : ''))
+
+export default { start, markLocked, markLeave, clear, restore, getGraceMinutes, saveGraceMinutes, remainingMinutes }

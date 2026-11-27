@@ -6,8 +6,10 @@ import CreateNewFolderIcon from '@mui/icons-material/CreateNewFolder'
 import EditIcon from '@mui/icons-material/Edit'
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever'
 import IconButton from '@mui/material/IconButton'
+import Badge from '@mui/material/Badge'
 import ArrowCircleDownIcon from '@mui/icons-material/ArrowCircleDown'
 import LockClockIcon from '@mui/icons-material/LockClock'
+import Session, { GRACE_MINUTES_OPTIONS } from './Session'
 
 export default class Tree extends React.Component {
   state={
@@ -381,7 +383,9 @@ export default class Tree extends React.Component {
           <Tooltip title='免密设置' placement='top'>
             <div>
               <IconButton tabIndex={-1} onClick={this.handleOpenGraceSetting} size='small'>
-                <LockClockIcon />
+                <Badge badgeContent={this.props.graceRemaining > 0 ? this.props.graceRemaining : null} max={Math.max(...GRACE_MINUTES_OPTIONS)} color='primary'>
+                  <LockClockIcon />
+                </Badge>
               </IconButton>
             </div>
           </Tooltip>
