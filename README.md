@@ -1,4 +1,4 @@
-# 密码管理器（mp-upassword）
+# 无忘密码（mp-upassword）
 
 基于 [uTools-Labs/upassword](https://github.com/uTools-Labs/upassword)（MIT 协议）二次开发的 uTools 插件。感谢上游项目的开源贡献，本仓库保留了上游的 MIT LICENSE 与出处声明。
 

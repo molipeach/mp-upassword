@@ -1,9 +1,9 @@
 {
   "name": "mpupassword",
-  "pluginName": "密码管理器",
+  "pluginName": "无忘密码",
   "version": "1.0.0",
   "description": "本地加密的密码管理器，支持分组管理、搜索、拖拽排序、明文导出与免密时长设置",
-  "author": "salus_lou",
+  "author": "molipeach",
   "platform": [
     "win32"
   ],
