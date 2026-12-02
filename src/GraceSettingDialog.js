@@ -77,7 +77,7 @@ export default class GraceSettingDialog extends React.Component {
             解锁一次后，在免密时长内再次进入插件无需输入开门密码，以离开插件的时刻重新计时。修改开门密码、手动立即锁定或重启 uTools 后需重新输入。
           </DialogContentText>
           <DialogContentText>
-            免密凭证仅保存在内存中，不写入任何文件或数据库；插件进程被结束（例如开启了「退出到后台立即结束运行」）或重启 uTools 后，需重新输入开门密码。
+            免密凭证保存在本机内存中，并镜像至本插件的页面会话存储（sessionStorage）；两者均在本机、不写入 uTools 数据库、不随帐号上云，并随插件进程结束或重启 uTools 一并销毁。因此插件进程被结束（例如开启了「退出到后台立即结束运行」）或重启 uTools 后，需重新输入开门密码。
           </DialogContentText>
         </DialogContent>
         <DialogActions>

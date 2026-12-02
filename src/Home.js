@@ -66,8 +66,8 @@ class Home extends React.Component {
         }
         groupIds.push(g._id)
       })
-      // 获取解密 KEYIV
-      const keyiv = this.props.keyIV
+      // 获取数据密钥
+      const masterKey = this.props.masterKey
       // 获取所有帐号
       const accounts = window.utools.db.allDocs('account/')
       if (accounts.length > 0) {
@@ -80,16 +80,19 @@ class Home extends React.Component {
           decryptAccountDic[account._id] = { account }
           if (account.title) {
             try {
-              decryptAccountDic[account._id].title = window.services.decryptValue(keyiv, account.title)
+              decryptAccountDic[account._id].title = window.services.decryptValue(masterKey, account.title)
             } catch (e) {
-              decryptAccountDic[account._id].title = account.title
+              // 解密失败展示占位（方案 4.2.8）：禁止把密文塞进 state，防止密文被当明文二次加密写库
+              console.warn('[Home] 帐号字段解密失败', account._id, 'title', e)
+              decryptAccountDic[account._id].title = '（无法解密）'
             }
           }
           if (account.username) {
             try {
-              decryptAccountDic[account._id].username = window.services.decryptValue(keyiv, account.username)
+              decryptAccountDic[account._id].username = window.services.decryptValue(masterKey, account.username)
             } catch (e) {
-              decryptAccountDic[account._id].username = account.username
+              console.warn('[Home] 帐号字段解密失败', account._id, 'username', e)
+              decryptAccountDic[account._id].username = '（无法解密）'
             }
           }
         }
@@ -310,7 +313,7 @@ class Home extends React.Component {
       <div className='home'>
         {searchKey ? (
           <Search
-            keyIV={this.props.keyIV}
+            masterKey={this.props.masterKey}
             onAccountUpdate={this.handleAccountUpdate}
             groupTree={groupTree}
             group2Accounts={group2Accounts}
@@ -341,7 +344,7 @@ class Home extends React.Component {
               </div>
               <div>
                 <AccountArea
-                  keyIV={this.props.keyIV}
+                  masterKey={this.props.masterKey}
                   decryptAccountDic={decryptAccountDic}
                   data={selectedGroupId ? group2Accounts[selectedGroupId] : null}
                   onCreate={this.handleAccountCreate}

@@ -111,7 +111,7 @@ export default class Search extends React.Component {
 
   render () {
     if (this.state.list.length === 0) return <div className='search-empty'>未检索到数据</div>
-    const { keyIV, onAccountUpdate, decryptAccountDic } = this.props
+    const { masterKey, onAccountUpdate, decryptAccountDic } = this.props
     const { list, selectedIndex } = this.state
     return (
       <div className='search-body'>
@@ -134,7 +134,7 @@ export default class Search extends React.Component {
         </div>
         <div className='search-form'>
           {
-            <AccountForm keyIV={keyIV} onUpdate={onAccountUpdate} decryptAccountDic={decryptAccountDic} data={list[selectedIndex].account} />
+            <AccountForm masterKey={masterKey} onUpdate={onAccountUpdate} decryptAccountDic={decryptAccountDic} data={list[selectedIndex].account} />
           }
         </div>
       </div>)

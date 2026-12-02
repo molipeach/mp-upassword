@@ -1,5 +1,5 @@
 // 免密会话模块（模块级单例）
-// 约束：凭证（keyIV）不写任何持久存储（localStorage / 文件 / utools.db 均禁止）；
+// 约束：凭证（masterKey）不写任何持久存储（localStorage / 文件 / utools.db 均禁止）；
 // sessionStorage 是唯一例外（v1.2 修订）：它随 webContents 会话销毁，语义仍为「不跨进程重启」，
 // 仅用于在「页面被宿主重载但进程存活」时恢复会话（方案 9.1.3）。
 // 过期判定只依赖「进入插件 / 窗口聚焦」两个时机的惰性校验（restore），不使用任何定时器，
@@ -9,11 +9,12 @@
 export const GRACE_MINUTES_OPTIONS = [0, 1, 5, 10, 30, 60, 120]
 
 const GRACE_STORAGE_KEY = 'graceminutes'
-// sessionStorage 镜像键：仅含可安全落会话存储的字段（unlocked 是易变标记，不镜像）
+// sessionStorage 镜像键：masterKey 以 base64 字符串存放（services.encodeKey/decodeKey 显式编解码，
+// Buffer 严禁直接 JSON 序列化）；unlocked 是易变标记，不镜像
 const SESSION_MIRROR_KEY = 'upassword.grace.session'
 
-// 凭证结构：{ keyIV, passHash, anchor, unlocked }
-// passHash 绑定解锁时的开门密码哈希，用于作废路径校验；anchor 是最近一次「以解锁态离开」的时间戳（滑动窗口）
+// 凭证结构：{ masterKey: Buffer, verifier, anchor, unlocked }
+// verifier 绑定解锁时 passdoc 的哈希校验值，用于作废路径校验；anchor 是最近一次「以解锁态离开」的时间戳（滑动窗口）
 let session = null
 
 // 诊断日志：定位「免密未生效」类问题的关键依据（页面重载 / 作废原因均可从 console 观察）
@@ -43,12 +44,18 @@ const revive = () => {
       logWarn('sessionStorage 凭证数据损坏，已丢弃', e)
       return
     }
-    if (!mirror || !mirror.keyIV || !mirror.passHash || typeof mirror.anchor !== 'number') {
+    if (!mirror || !mirror.masterKey || !mirror.verifier || typeof mirror.anchor !== 'number') {
       window.sessionStorage.removeItem(SESSION_MIRROR_KEY)
       logInfo('sessionStorage 凭证字段不完整，已丢弃')
       return
     }
-    session = { keyIV: mirror.keyIV, passHash: mirror.passHash, anchor: mirror.anchor, unlocked: false }
+    const masterKey = window.services.decodeKey(mirror.masterKey)
+    if (!masterKey) {
+      window.sessionStorage.removeItem(SESSION_MIRROR_KEY)
+      logWarn('sessionStorage 凭证密钥解码失败，已丢弃')
+      return
+    }
+    session = { masterKey, verifier: mirror.verifier, anchor: mirror.anchor, unlocked: false }
     logInfo('已从 sessionStorage 恢复免密凭证（页面重载场景）')
   } catch (e) {
     logWarn('sessionStorage 凭证恢复失败，按无凭证处理', e)
@@ -59,8 +66,8 @@ const revive = () => {
 const mirror = () => {
   try {
     window.sessionStorage.setItem(SESSION_MIRROR_KEY, JSON.stringify({
-      keyIV: session.keyIV,
-      passHash: session.passHash,
+      masterKey: window.services.encodeKey(session.masterKey),
+      verifier: session.verifier,
       anchor: session.anchor
     }))
   } catch (e) {
@@ -69,8 +76,8 @@ const mirror = () => {
 }
 
 // 手动解锁成功：建立凭证
-const start = (keyIV, passHash) => {
-  session = { keyIV, passHash, anchor: Date.now(), unlocked: true }
+const start = (masterKey, verifier) => {
+  session = { masterKey, verifier, anchor: Date.now(), unlocked: true }
   mirror()
   logInfo('免密凭证已建立')
 }
@@ -101,17 +108,17 @@ const clear = (reason) => {
   }
 }
 
-// 惰性校验唯一入口：通过则返回 keyIV 并恢复解锁态标记（幂等，不消费凭证，重复调用安全）；
+// 惰性校验唯一入口：通过则返回 masterKey 并恢复解锁态标记（幂等，不消费凭证，重复调用安全）；
 // 任一条件失败即作废凭证并返回 null
-const restore = (minutes, passHash) => {
+const restore = (minutes, verifier) => {
   if (!session) return null
   if (!(minutes > 0)) {
     clear('disabled')
     return null
   }
-  // 绑定开门密码哈希：修改密码、数据被格式化、多端同步改密都会导致不一致。
-  // 此时旧 keyIV 必须作废，杜绝用旧密钥解新密文后把错误数据写回数据库
-  if (session.passHash !== passHash) {
+  // 绑定开门密码哈希校验值（verifier）：修改密码、数据被格式化、多端同步改密都会导致不一致。
+  // 此时旧 masterKey 必须作废，杜绝用旧密钥解新密文后把错误数据写回数据库
+  if (session.verifier !== verifier) {
     clear('hash-mismatch')
     return null
   }
@@ -122,7 +129,7 @@ const restore = (minutes, passHash) => {
   // 校验通过与「恢复到解锁态」是同一件事，在此统一置位，
   // 保证手动解锁 / 构造期恢复 / 回焦恢复三条路径的解锁态语义一致
   session.unlocked = true
-  return session.keyIV
+  return session.masterKey
 }
 
 // 读取免密时长设置（dbStorage 与数据库行为一致，随 uTools 数据同步，多端一致）。

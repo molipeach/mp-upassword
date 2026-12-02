@@ -56,8 +56,9 @@ export default class Door extends React.Component {
   }
 
   handleResetOut = () => {
-    this.props.onResetStateChange(false)
+    // 先收起改密页再通知门禁层：门禁层同步重判路由时可能立即卸载本组件（避免卸载后 setState）
     this.setState({ resetPassword: false })
+    this.props.onResetStateChange(false)
   }
 
   handlePrivacyOpen = () => {
@@ -70,7 +71,7 @@ export default class Door extends React.Component {
 
   render () {
     const { fail, resetPassword, privacyOpen, passwordValue, isCapsLock, isComposition } = this.state
-    if (resetPassword) return <Reset onOut={this.handleResetOut} />
+    if (resetPassword) return <Reset onOut={this.handleResetOut} showMessage={this.props.showMessage} />
     return (
       <div className={'door-body' + (fail ? ' door-fail' : '')}>
         <div>

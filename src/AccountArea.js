@@ -117,7 +117,7 @@ export default class AccountArea extends React.Component {
   }
 
   render () {
-    const { keyIV, data, onUpdate, decryptAccountDic } = this.props
+    const { masterKey, data, onUpdate, decryptAccountDic } = this.props
     const { selectedIndex, showDeleteConfirm } = this.state
     if (data === null) return false
     return (
@@ -161,7 +161,7 @@ export default class AccountArea extends React.Component {
           </div>
         </div>
         <div className='account-area-right'>
-          {data && <AccountForm keyIV={keyIV} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={data[selectedIndex]} />}
+          {data && <AccountForm masterKey={masterKey} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={data[selectedIndex]} />}
         </div>
       </div>)
   }

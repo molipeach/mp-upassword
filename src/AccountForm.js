@@ -5,6 +5,7 @@ import IconButton from '@mui/material/IconButton'
 import Button from '@mui/material/Button'
 import Tooltip from '@mui/material/Tooltip'
 import Popover from '@mui/material/Popover'
+import Alert from '@mui/material/Alert'
 import TitleIcon from '@mui/icons-material/Title'
 import AccountBoxIcon from '@mui/icons-material/AccountBox'
 import LinkIcon from '@mui/icons-material/Link'
@@ -17,6 +18,9 @@ import ShuffleIcon from '@mui/icons-material/Shuffle'
 import SendIcon from '@mui/icons-material/Send'
 import RandomPassword from './RandomPassword'
 
+// 解密失败字段的中文映射（方案 4.2.8 警告文案用）
+const FIELD_LABELS = { title: '标题', username: '用户名', password: '密码', link: '链接', remark: '说明' }
+
 export default class AccountForm extends React.Component {
   isMacOs = window.utools.isMacOs()
 
@@ -27,7 +31,9 @@ export default class AccountForm extends React.Component {
     remarkValue: '',
     linkValue: '',
     passwordEye: false,
-    randomPasswordEl: null
+    randomPasswordEl: null,
+    // 解密失败待重输的字段集合（方案 4.2.8）：置空展示 + 警告，用户重输保存即自愈
+    decryptFailedFields: []
   }
 
   keydownAction = (e) => {
@@ -44,38 +50,45 @@ export default class AccountForm extends React.Component {
 
   componentDidMount () {
     const stateValue = {}
+    const failedFields = []
     const data = this.props.data
     ;['title', 'username', 'password', 'remark', 'link'].forEach(f => {
       if (data[f]) {
         try {
-          stateValue[f + 'Value'] = window.services.decryptValue(this.props.keyIV, data[f])
+          stateValue[f + 'Value'] = window.services.decryptValue(this.props.masterKey, data[f])
         } catch (e) {
-          stateValue[f + 'Value'] = data[f]
+          // 解密失败置空待重输（方案 4.2.8）：禁止回填密文，防「密文当明文」二次加密
+          console.warn('[AccountForm] 字段解密失败', f, e)
+          stateValue[f + 'Value'] = ''
+          failedFields.push(f)
         }
       }
     })
-    this.setState(stateValue)
+    this.setState({ ...stateValue, decryptFailedFields: failedFields })
     window.addEventListener('keydown', this.keydownAction, true)
   }
 
   componentWillUnmount () {
-    window.removeEventListener('keydown', this.keydownAction, true)
+    window.removeEventListener('keydown', this.keydownAction)
   }
 
   UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
-    const stateValue = {};
-    ['title', 'username', 'password', 'remark', 'link'].forEach(f => {
+    const stateValue = {}
+    const failedFields = []
+    ;['title', 'username', 'password', 'remark', 'link'].forEach(f => {
       if (nextProps.data[f]) {
         try {
-          stateValue[f + 'Value'] = window.services.decryptValue(nextProps.keyIV, nextProps.data[f])
+          stateValue[f + 'Value'] = window.services.decryptValue(nextProps.masterKey, nextProps.data[f])
         } catch (e) {
-          stateValue[f + 'Value'] = nextProps.data[f]
+          console.warn('[AccountForm] 字段解密失败', f, e)
+          stateValue[f + 'Value'] = ''
+          failedFields.push(f)
         }
       } else {
         stateValue[f + 'Value'] = ''
       }
     })
-    this.setState(stateValue)
+    this.setState({ ...stateValue, decryptFailedFields: failedFields })
   }
 
   handleInputChang = field => e => {
@@ -86,6 +99,10 @@ export default class AccountForm extends React.Component {
     }
     const stateValue = {}
     stateValue[field + 'Value'] = value
+    // 重新输入即清除该字段的解密失败标记（方案 4.2.8 自愈路径）
+    if (this.state.decryptFailedFields.includes(field)) {
+      stateValue.decryptFailedFields = this.state.decryptFailedFields.filter(x => x !== field)
+    }
     this.setState(stateValue)
     if (this.inputDelayTimer) {
       clearTimeout(this.inputDelayTimer)
@@ -93,12 +110,17 @@ export default class AccountForm extends React.Component {
     const doc = this.props.data
     this.inputDelayTimer = setTimeout(() => {
       this.inputDelayTimer = null
-      if (value) {
-        doc[field] = window.services.encryptValue(this.props.keyIV, value)
-      } else {
-        delete doc[field]
+      // 加密失败不写库（方案 4.2.8）：避免半成品状态落库
+      try {
+        if (value) {
+          doc[field] = window.services.encryptValue(this.props.masterKey, value)
+        } else {
+          delete doc[field]
+        }
+        this.props.onUpdate(doc)
+      } catch (e) {
+        console.error('[AccountForm] 加密失败，本次修改未写库', e)
       }
-      this.props.onUpdate(doc)
     }, 300)
   }
 
@@ -139,9 +161,14 @@ export default class AccountForm extends React.Component {
   }
 
   render () {
-    const { titleValue, usernameValue, passwordValue, linkValue, remarkValue, passwordEye, randomPasswordEl } = this.state
+    const { titleValue, usernameValue, passwordValue, linkValue, remarkValue, passwordEye, randomPasswordEl, decryptFailedFields } = this.state
     return (
       <div className='account-form'>
+        {decryptFailedFields.length > 0 && (
+          <Alert severity='warning'>
+            {'以下字段无法解密（数据可能已损坏）：' + decryptFailedFields.map(f => FIELD_LABELS[f]).join('、') + '。已清空待重新输入，保存后将覆盖原值。'}
+          </Alert>
+        )}
         <div>
           <TextField
             fullWidth
