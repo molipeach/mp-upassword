@@ -69,7 +69,9 @@ export default class AccountForm extends React.Component {
   }
 
   componentWillUnmount () {
-    window.removeEventListener('keydown', this.keydownAction)
+    // 注册与移除必须同为捕获阶段：removeEventListener 缺 capture 时监听器删不掉，
+    // 残留监听器持有含明文字段的组件实例，锁定后按 Ctrl+P / Ctrl+U 仍可复制旧密码
+    window.removeEventListener('keydown', this.keydownAction, true)
   }
 
   UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
