@@ -46,6 +46,19 @@ const decryptAccountFields = (masterKey, account) => {
   return { values, failedFields }
 }
 
+// 只放行 http / https：shellOpenExternal 会把字符串交给系统按协议分发，
+// 帐号链接属于可被同步或导入污染的数据，自定义协议（file:/javascript:/ms-*: 等）必须拦截；
+// 交给系统的是 URL 规范化后的 href，原始输入不出站
+const normalizeLink = (raw) => {
+  const value = String(raw || '').trim()
+  if (!value) return null
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : 'https://' + value
+  if (!URL.canParse(candidate)) return null
+  const parsed = new URL(candidate)
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  return parsed.href
+}
+
 export default class AccountForm extends React.Component {
   isMacOs = window.utools.isMacOs()
 
@@ -178,9 +191,19 @@ export default class AccountForm extends React.Component {
   }
 
   handleOpenLink = () => {
-    if (!this.state.linkValue) return
+    // 空链接是「还没填」的常态，静默不动作；只有格式非法才提示
+    if (!String(this.state.linkValue || '').trim()) return
+    const href = normalizeLink(this.state.linkValue)
+    if (!href) {
+      this.setState({ linkInvalid: true })
+      return
+    }
+    // 保持「先隐藏窗口再拉起系统应用」的既有顺序：插件让出前台，浏览器才能正常置顶
     window.utools.hideMainWindow(false)
-    window.utools.shellOpenExternal(this.state.linkValue)
+    // 官方文档标注返回 Promise，本地类型包声明为 void，两种实现都兼容
+    Promise.resolve(window.utools.shellOpenExternal(href)).catch(e => {
+      console.error('[AccountForm] 打开链接失败', e)
+    })
   }
 
   handleOkRandomPassword = () => {
@@ -190,7 +213,7 @@ export default class AccountForm extends React.Component {
   }
 
   render () {
-    const { titleValue, usernameValue, passwordValue, linkValue, remarkValue, passwordEye, randomPasswordEl, decryptFailedFields } = this.state
+    const { titleValue, usernameValue, passwordValue, linkValue, remarkValue, passwordEye, randomPasswordEl, decryptFailedFields, linkInvalid } = this.state
     return (
       <div className='account-form'>
         {decryptFailedFields.length > 0 && (
@@ -305,6 +328,8 @@ export default class AccountForm extends React.Component {
             onChange={this.handleInputChang('link')}
             value={linkValue}
             variant='standard'
+            error={linkInvalid}
+            helperText={linkInvalid ? '仅支持打开 http / https 链接（localhost 等需写全协议）' : ''}
             InputProps={{
               startAdornment: (
                 <InputAdornment position='start'>
