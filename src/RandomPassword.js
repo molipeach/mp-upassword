@@ -11,6 +11,7 @@ import TextFormatIcon from '@mui/icons-material/TextFormat'
 import GolfCourseIcon from '@mui/icons-material/GolfCourse'
 import VpnKeyIcon from '@mui/icons-material/VpnKey'
 import ReplayIcon from '@mui/icons-material/Replay'
+import RestoreIcon from '@mui/icons-material/Restore'
 
 // 密码学安全随机下标：32 位随机数对字符集长度取模会偏向小下标，
 // 落在「不能被整除的余区」的样本重取（拒绝采样），保证每个字符等概率。
@@ -35,7 +36,10 @@ export default class RandomPassword extends React.Component {
 
   constructor (props) {
     super(props)
-    const specialCharacters = window.localStorage.getItem('specialCharacters@' + this.props.from) || this.defaultSpecialCharacters
+    // 仅「从未设置过」（getItem 返回 null）时才用默认值：显式清空是用户设置的空字符池，
+    // 重进插件后必须保持，不能被默认值覆盖；恢复默认走输入框内的恢复按钮
+    const storedSpecialCharacters = window.localStorage.getItem('specialCharacters@' + this.props.from)
+    const specialCharacters = storedSpecialCharacters === null ? this.defaultSpecialCharacters : storedSpecialCharacters
     let charTypes = window.localStorage.getItem('charTypes@' + this.props.from)
     if (charTypes) {
       try {
@@ -72,6 +76,13 @@ export default class RandomPassword extends React.Component {
     if (!filtered && value) return
     this.setState({ specialCharacters: filtered, specialCharsHint: filtered !== value })
     window.localStorage.setItem('specialCharacters@' + this.props.from, filtered)
+    setTimeout(() => { this.generateRandom() }, 50)
+  }
+
+  // 恢复默认特殊字符集：显式入口，与「清空 = 空字符池」语义互斥并存，互不劫持
+  handleRestoreDefaultSpecialCharacters = () => {
+    this.setState({ specialCharacters: this.defaultSpecialCharacters, specialCharsHint: false })
+    window.localStorage.setItem('specialCharacters@' + this.props.from, this.defaultSpecialCharacters)
     setTimeout(() => { this.generateRandom() }, 50)
   }
 
@@ -168,7 +179,26 @@ export default class RandomPassword extends React.Component {
               />
               <FormControlLabel
                 control={<Checkbox checked={charTypes.includes('*')} onChange={this.handleCharChange} value='*' color='primary' />}
-                label={<TextField variant='standard' style={{ width: 240 }} disabled={!charTypes.includes('*')} value={specialCharacters} onKeyDown={this.handleKeyDownSpecialCharacters} onChange={this.handleChangeSpecialCharacters} helperText={specialCharsHint ? '已忽略非 ASCII 字符' : ''} />}
+                label={<TextField
+                  variant='standard'
+                  style={{ width: 240 }}
+                  disabled={!charTypes.includes('*')}
+                  value={specialCharacters}
+                  onKeyDown={this.handleKeyDownSpecialCharacters}
+                  onChange={this.handleChangeSpecialCharacters}
+                  helperText={specialCharsHint ? '已忽略非 ASCII 字符' : ''}
+                  InputProps={{
+                    endAdornment: specialCharacters !== this.defaultSpecialCharacters ? (
+                      <InputAdornment position='end'>
+                        <Tooltip title='恢复默认特殊字符' placement='top'>
+                          <IconButton tabIndex={-1} onClick={this.handleRestoreDefaultSpecialCharacters} size='small'>
+                            <RestoreIcon />
+                          </IconButton>
+                        </Tooltip>
+                      </InputAdornment>
+                    ) : null
+                  }}
+                />}
               />
             </FormGroup>
           </div>
