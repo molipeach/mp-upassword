@@ -13,7 +13,7 @@ import Button from '@mui/material/Button'
 import { hasOpenModal, isEditableTarget } from './shortcutGuard'
 
 // 帐号选中态持久化键：值为帐号 _id（数字下标在增删、排序、多端同步后会指向别的帐号）
-const SELECTED_ID_STORAGE_KEY = 'accountContent.selectedId'
+const SELECTED_ID_STORAGE_KEY = 'accountContent.selectedAccountId'
 
 export default class AccountArea extends React.Component {
   isMacOs = window.utools.isMacOs()
