@@ -165,7 +165,7 @@ export default class AccountArea extends React.Component {
           </div>
         </div>
         <div className='account-area-right'>
-          {data && <AccountForm masterKey={masterKey} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={data[selectedIndex]} />}
+          {data && <AccountForm key={data[selectedIndex]._id} masterKey={masterKey} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={data[selectedIndex]} />}
         </div>
       </div>)
   }
