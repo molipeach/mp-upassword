@@ -9,8 +9,11 @@ import SnackbarMessage from './SnackbarMessage'
 import ExportDialog from './ExportDialog'
 import GraceSettingDialog from './GraceSettingDialog'
 import Session from './Session'
+import { resolveKeyStaleReason } from './passDoc'
 
 class Home extends React.Component {
+  // 卸载守卫：componentWillUnmount 期间不再回调门禁层（避免在已卸载的父组件上 setState）
+  unmounting = false
   state = {
     selectedGroupId: '',
     sortedGroup: [],
@@ -117,8 +120,11 @@ class Home extends React.Component {
   }
 
   componentWillUnmount () {
+    this.unmounting = true
     const { group2Accounts, sortedGroup } = this.state
-    if (sortedGroup.length > 0) {
+    // 排序落库写的是整份内存文档：钥匙失效（他端改密/锚点残留）时跳过，
+    // 避免用旧钥密文回写覆盖他端的新钥数据
+    if (!resolveKeyStaleReason(this.props.verifier) && sortedGroup.length > 0) {
       for (const groupId of sortedGroup) {
         if (groupId in group2Accounts) {
           const length = group2Accounts[groupId].length
@@ -195,6 +201,12 @@ class Home extends React.Component {
   handleAccountCreate = () => {
     const { selectedGroupId, group2Accounts, decryptAccountDic } = this.state
     if (!selectedGroupId) return
+    // 写库前核对钥匙（含改密锚点）：解锁期间他端改密或出现中断锚点时，旧钥密文不允许落库
+    const staleReason = resolveKeyStaleReason(this.props.verifier)
+    if (staleReason) {
+      this.props.onVerifierMismatch(staleReason)
+      return
+    }
     const dateNow = Date.now()
     const newAccount = {
       _id: 'account/' + dateNow,
@@ -223,6 +235,13 @@ class Home extends React.Component {
   }
 
   handleAccountUpdate = (account) => {
+    // 写库前核对钥匙（含改密锚点）：解锁期间他端改密或出现中断锚点时，
+    // 旧钥密文写回会让字段对新密码永久不可解，拒绝写入并回到密码页
+    const staleReason = resolveKeyStaleReason(this.props.verifier)
+    if (staleReason) {
+      if (!this.unmounting) this.props.onVerifierMismatch(staleReason)
+      return
+    }
     const result = window.utools.db.put(account)
     if (result.ok) {
       account._rev = result.rev

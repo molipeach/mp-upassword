@@ -5,7 +5,7 @@ import Home from './Home'
 import Session from './Session'
 import SnackbarMessage from './SnackbarMessage'
 import ResetRecoveryDialog from './ResetRecoveryDialog'
-import { getPassDoc, getPassDocNew, PASS_DOC_ID } from './passDoc'
+import { getPassDoc, getPassDocNew, resolveKeyStaleReason, PASS_DOC_ID } from './passDoc'
 
 // 多态启动路由（方案 4.2.4）：判定优先级 恢复 → Setting → Door；
 // 免密恢复通过后由 masterKey 状态驱动 Home 渲染。
@@ -23,11 +23,24 @@ export default class Passwords extends React.Component {
     // 改密页期间禁止免密自动恢复，避免回焦自动解锁顶掉正在进行的改密流程
     this.resetting = false
     const route = resolveRoute()
+    // verifier 只读一次：构造期恢复与「记录绑定值」必须基于同一份 passdoc，
+    // 分两次读之间若有同步写入，会恢复成功却绑定到新的 verifier
+    const verifier = this.getVerifier()
+    // 凭证绑定值必须在 restore 之前读：restore 校验失败会直接作废凭证，
+    // 之后无法区分「从未解锁/已过期」与「凭证因他端改密被作废」，也就无法在进入时说明原因
+    const credentialVerifier = Session.getCredentialVerifier()
+    // 构造期惰性校验免密凭证（不闪 Door）：仅 door 态执行，恢复态/引导态不做免密恢复；
+    // 校验失败时 Session 内部已作废凭证并记录原因
+    const masterKey = route === 'door' ? (this.tryRestore(verifier) || null) : null
+    // 与 masterKey 成对记录：解锁态下回焦与写库前都以它判定钥匙是否已过期。
+    // 三条解锁路径（构造期恢复、手动解锁、回焦恢复）都必须经过这里或 unlockWith，漏一条会每次回焦误锁
+    this.masterVerifier = masterKey ? verifier : null
+    // 凭证存在但与当前 passdoc 不一致：解锁期间他端改密同步到达（restore 已作废凭证）。
+    // 这条覆盖「切走再切回触发了 onPluginOut、组件树已重建」的路径，此时 handleVerifierMismatch 不会执行
+    this.pendingMismatchMessage = route === 'door' && !masterKey && Boolean(credentialVerifier) && credentialVerifier !== verifier
     this.state = {
       route,
-      // 构造期惰性校验免密凭证（不闪 Door）：仅 door 态执行，恢复态/引导态不做免密恢复；
-      // 校验失败时 Session 内部已作废凭证并记录原因
-      masterKey: route === 'door' ? (this.tryRestore() || null) : null,
+      masterKey,
       snackbarMessage: { key: 0, type: 'info', body: '' }
     }
   }
@@ -36,6 +49,11 @@ export default class Passwords extends React.Component {
     // 窗口重新聚焦时惰性校验免密凭证：失焦自动锁定不作废凭证，免密期内回焦自动解锁；
     // 仅 door 态生效（方案 4.2.4），其余路由态一律短路，杜绝旧凭证绕过恢复屏进入混合库
     window.addEventListener('focus', this.handleWindowFocus)
+    // 挂载后再提示：showMessage 依赖 setState 触发 SnackbarMessage 的 componentDidUpdate，构造期调用不会渲染
+    if (this.pendingMismatchMessage) {
+      this.pendingMismatchMessage = false
+      this.showMessage('开门密码已在其他设备修改，请用新密码解锁', 'warning')
+    }
   }
 
   componentWillUnmount () {
@@ -54,9 +72,16 @@ export default class Passwords extends React.Component {
     return passDoc ? passDoc.verifier : undefined
   }
 
-  // 惰性校验唯一调用点：构造期与回焦共用，通过返回 masterKey（Buffer）
-  tryRestore = () => {
-    return Session.restore(Session.getGraceMinutes(), this.getVerifier())
+  // 惰性校验唯一调用点：构造期与回焦共用。verifier 由调用方传入，
+  // 保证「校验用什么」与「unlockWith 记录什么」是同一份
+  tryRestore = (verifier) => {
+    return Session.restore(Session.getGraceMinutes(), verifier)
+  }
+
+  // 解锁态唯一写入口：保证 masterVerifier 与 masterKey 同步更新，三条解锁路径共用
+  unlockWith = (masterKey, verifier) => {
+    this.masterVerifier = verifier
+    this.setState({ masterKey })
   }
 
   handleWindowFocus = () => {
@@ -70,10 +95,17 @@ export default class Passwords extends React.Component {
       return
     }
     if (this.state.route !== 'door') return
-    if (this.state.masterKey) return
-    const masterKey = this.tryRestore()
+    const verifier = this.getVerifier()
+    // 已解锁态同样核对：解锁期间他端改密同步到达、或改密中断锚点经同步出现，
+    // 内存里的 masterKey 都已不可用，继续持有会在写库时用旧钥覆盖新钥密文
+    if (this.state.masterKey) {
+      const staleReason = resolveKeyStaleReason(this.masterVerifier)
+      if (staleReason) this.handleVerifierMismatch(staleReason)
+      return
+    }
+    const masterKey = this.tryRestore(verifier)
     if (masterKey) {
-      this.setState({ masterKey })
+      this.unlockWith(masterKey, verifier)
     }
   }
 
@@ -92,9 +124,10 @@ export default class Passwords extends React.Component {
     }
     const result = window.services.verifyPassword(passText, passDoc)
     if (result.ok) {
-      // 手动解锁成功：建立免密凭证，与当前开门密码哈希校验值（verifier）绑定
-      Session.start(result.masterKey, this.getVerifier())
-      return this.setState({ masterKey: result.masterKey })
+      // 手动解锁成功：建立免密凭证，与当前开门密码哈希校验值（verifier）绑定；
+      // 绑定值直接取自本次校验的 passdoc，避免二次读库
+      Session.start(result.masterKey, passDoc.verifier)
+      return this.unlockWith(result.masterKey, passDoc.verifier)
     }
     if (result.reason === 'passdoc-corrupt') {
       this.showMessage('开门密码数据损坏', 'error')
@@ -109,6 +142,25 @@ export default class Passwords extends React.Component {
       this.setState({ masterKey: null })
       window.utools.removeSubInput()
     }
+  }
+
+  // 钥匙失效的统一出口（verifier 不一致 / 锚点残留 / passdoc 消失）：
+  // 作废凭证并退回密码页，向用户说明原因
+  handleVerifierMismatch = (reason) => {
+    Session.clear('hash-mismatch')
+    this.masterVerifier = null
+    // 提示必须写在 setState 回调里：点「+」新建等合成事件路径下，React 17 会把相邻两次
+    // setState 批量合并成一次渲染，合并后 SnackbarMessage 只是首次挂载、componentDidUpdate
+    // 不执行，提示不会显示；也不要改成「挂载时也打开」，那会让旧提示在每次重新锁定时重放
+    this.setState({ masterKey: null }, () => {
+      window.utools.removeSubInput()
+      this.showMessage(
+        reason === 'anchor'
+          ? '检测到上次修改开门密码未完成，本机已锁定，请重新解锁以继续完成修改'
+          : '开门密码已在其他设备修改，本机已锁定，请用新密码重新解锁（未保存的修改不会写入）',
+        'warning'
+      )
+    })
   }
 
   handleLockNow = () => {
@@ -182,7 +234,7 @@ export default class Passwords extends React.Component {
     } else if (!masterKey) {
       content = <Door onVerify={this.handleVerify} onResetStateChange={this.handleResetStateChange} showMessage={this.showMessage} />
     } else {
-      content = <Home masterKey={masterKey} onOut={this.handleOut} onLockNow={this.handleLockNow} />
+      content = <Home masterKey={masterKey} onOut={this.handleOut} onLockNow={this.handleLockNow} verifier={this.masterVerifier} onVerifierMismatch={this.handleVerifierMismatch} />
     }
     return (
       <React.Fragment>

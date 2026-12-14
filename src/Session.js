@@ -166,8 +166,13 @@ const remainingMinutes = () => {
   return Math.max(0, Math.ceil((session.anchor + minutes * 60 * 1000 - Date.now()) / 60000))
 }
 
+// 免密凭证绑定的 verifier（只读）：供门禁层在 restore 作废凭证「之前」读取旧绑定值，
+// 以区分「凭证因他端改密被作废」与「从未解锁/已过期」，从而在重新进入时说明原因。
+// 无凭证返回 undefined；不产生任何作废副作用
+const getCredentialVerifier = () => (session ? session.verifier : undefined)
+
 // 模块加载即尝试恢复：覆盖「页面被宿主重载但进程存活」场景
 revive()
 logInfo('模块初始化' + (session ? '（含恢复凭证）' : ''))
 
-export default { start, markLocked, markLeave, clear, restore, getGraceMinutes, saveGraceMinutes, remainingMinutes }
+export default { start, markLocked, markLeave, clear, restore, getGraceMinutes, saveGraceMinutes, remainingMinutes, getCredentialVerifier }
