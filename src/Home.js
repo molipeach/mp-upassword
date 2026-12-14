@@ -232,6 +232,9 @@ class Home extends React.Component {
     }
     decryptAccountDic[newAccount._id] = { account: newAccount }
     this.setState({ selectedGroupId })
+    // 返回新帐号供 AccountArea 显式选中：未选分组/写库失败的出口返回 undefined，
+    // 调用方据此不选中、不聚焦标题框
+    return newAccount
   }
 
   handleAccountUpdate = (account) => {
