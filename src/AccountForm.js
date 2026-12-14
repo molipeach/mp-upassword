@@ -17,6 +17,7 @@ import LockIcon from '@mui/icons-material/Lock'
 import ShuffleIcon from '@mui/icons-material/Shuffle'
 import SendIcon from '@mui/icons-material/Send'
 import RandomPassword from './RandomPassword'
+import { hasOpenModal } from './shortcutGuard'
 
 // 解密失败字段的中文映射（方案 4.2.8 警告文案用）
 const FIELD_LABELS = { title: '标题', username: '用户名', password: '密码', link: '链接', remark: '说明' }
@@ -37,15 +38,16 @@ export default class AccountForm extends React.Component {
   }
 
   keydownAction = (e) => {
+    // 弹窗打开期间不执行复制，避免把帐号密码写进剪贴板并隐藏窗口
+    if (hasOpenModal()) return
     if ((e.code === 'KeyU' || e.code === 'KeyP') && (this.isMacOs ? e.metaKey : e.ctrlKey)) {
       e.preventDefault()
       e.stopPropagation()
       window.utools.hideMainWindow()
       this.handleCopy(e.code === 'KeyU' ? 'usernameValue' : 'passwordValue')()
     }
-    if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && (e.keyCode === 229 || e.target.nodeName === 'TEXTAREA')) {
-      e.stopPropagation()
-    }
+    // 方向键不再在此拦截：列表监听已按 shortcutGuard 判定输入类目标（只判断、不拦截事件），
+    // 原先捕获阶段 stopPropagation 的写法会连随机密码面板里 Slider 的键盘调节一起拦掉
   }
 
   componentDidMount () {

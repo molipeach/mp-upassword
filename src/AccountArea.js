@@ -10,6 +10,7 @@ import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogTitle from '@mui/material/DialogTitle'
 import Button from '@mui/material/Button'
+import { hasOpenModal, isEditableTarget } from './shortcutGuard'
 
 export default class AccountArea extends React.Component {
   isMacOs = window.utools.isMacOs()
@@ -21,6 +22,8 @@ export default class AccountArea extends React.Component {
 
   keydownAction = (e) => {
     if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+      // 弹窗打开时账号快捷键一律停用；焦点在输入类元素上时方向键归输入框（移动光标/调节控件）
+      if (hasOpenModal() || isEditableTarget(e.target)) return
       if (!this.props.data || this.props.data.length < 2) return
       e.preventDefault()
       if (e.code === 'ArrowUp') {
@@ -39,6 +42,7 @@ export default class AccountArea extends React.Component {
       return
     }
     if (e.code === 'KeyN' && (this.isMacOs ? e.metaKey : e.ctrlKey)) {
+      if (hasOpenModal()) return
       e.preventDefault()
       e.stopPropagation()
       window.utools.subInputBlur()

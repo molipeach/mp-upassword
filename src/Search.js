@@ -1,5 +1,6 @@
 import React from 'react'
 import AccountForm from './AccountForm'
+import { hasOpenModal, isEditableTarget } from './shortcutGuard'
 
 export default class Search extends React.Component {
   state = {
@@ -11,6 +12,8 @@ export default class Search extends React.Component {
 
   keydownAction = (e) => {
     if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+      // 与 AccountArea 同一套判定：弹窗打开或焦点在输入类元素上时不切换结果行
+      if (hasOpenModal() || isEditableTarget(e.target)) return
       if (this.state.list.length < 2) return
       e.preventDefault()
       const { list, selectedIndex } = this.state
