@@ -11,18 +11,41 @@ import TextFormatIcon from '@mui/icons-material/TextFormat'
 import GolfCourseIcon from '@mui/icons-material/GolfCourse'
 import VpnKeyIcon from '@mui/icons-material/VpnKey'
 import ReplayIcon from '@mui/icons-material/Replay'
+import RestoreIcon from '@mui/icons-material/Restore'
+
+// 密码学安全随机下标：32 位随机数对字符集长度取模会偏向小下标，
+// 落在「不能被整除的余区」的样本重取（拒绝采样），保证每个字符等概率。
+// 随机密码禁止使用 Math.random（可预测），环境不支持时抛错由调用方显式失败
+const secureRandomIndex = (length) => {
+  if (!length) return -1
+  if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+    throw new Error('当前环境不支持 Web Crypto getRandomValues，拒绝生成非安全随机密码')
+  }
+  const buffer = new Uint32Array(1)
+  const limit = Math.floor(4294967296 / length) * length
+  let value = -1
+  do {
+    window.crypto.getRandomValues(buffer)
+    value = buffer[0]
+  } while (value >= limit)
+  return value % length
+}
 
 export default class RandomPassword extends React.Component {
   defaultSpecialCharacters = '!@#$%^&*()_+-=,.<>?/\\|[]{}:;"\'`~'
 
   constructor (props) {
     super(props)
-    const specialCharacters = window.localStorage.getItem('specialCharacters@' + this.props.from) || this.defaultSpecialCharacters
+    // 仅「从未设置过」（getItem 返回 null）时才用默认值：显式清空是用户设置的空字符池，
+    // 重进插件后必须保持，不能被默认值覆盖；恢复默认走输入框内的恢复按钮
+    const storedSpecialCharacters = window.localStorage.getItem('specialCharacters@' + this.props.from)
+    const specialCharacters = storedSpecialCharacters === null ? this.defaultSpecialCharacters : storedSpecialCharacters
     let charTypes = window.localStorage.getItem('charTypes@' + this.props.from)
     if (charTypes) {
       try {
         charTypes = JSON.parse(charTypes)
       } catch (e) {
+        console.warn('[RandomPassword] charTypes 解析失败，已按默认值处理', e)
         charTypes = ['0-9', 'a-z', 'A-Z', '*']
       }
     } else {
@@ -33,12 +56,14 @@ export default class RandomPassword extends React.Component {
       specialCharacters,
       charTypes,
       lengthValue,
-      passwordValue: ''
+      passwordValue: '',
+      specialCharsHint: false
     }
   }
 
   handleKeyDownSpecialCharacters = (e) => {
-    if ([8, 37, 39, 46].includes(e.keyCode)) return // 删除 左右方向键 向后删除不处理
+    // 放行删除、方向键、Tab/Home/End：这些键用于编辑文本与移动焦点，不做字符过滤
+    if ([8, 9, 35, 36, 37, 39, 46].includes(e.keyCode)) return
     if (!this.defaultSpecialCharacters.includes(e.key) || this.state.specialCharacters.includes(e.key)) {
       e.preventDefault()
     }
@@ -46,11 +71,18 @@ export default class RandomPassword extends React.Component {
 
   handleChangeSpecialCharacters = (e) => {
     const value = e.target.value
-    for (let i = 0; i < value.length; i++) {
-      if (value.charCodeAt(i) > 128) return
-    }
-    this.setState({ specialCharacters: value })
-    window.localStorage.setItem('specialCharacters@' + this.props.from, value)
+    // 含非 ASCII 字符（多为粘贴带入）时过滤后接受，不整段拒绝；全部被过滤时保持原值并在输入框下提示
+    const filtered = value.split('').filter(c => c.charCodeAt(0) <= 128).join('')
+    if (!filtered && value) return
+    this.setState({ specialCharacters: filtered, specialCharsHint: filtered !== value })
+    window.localStorage.setItem('specialCharacters@' + this.props.from, filtered)
+    setTimeout(() => { this.generateRandom() }, 50)
+  }
+
+  // 恢复默认特殊字符集：显式入口，与「清空 = 空字符池」语义互斥并存，互不劫持
+  handleRestoreDefaultSpecialCharacters = () => {
+    this.setState({ specialCharacters: this.defaultSpecialCharacters, specialCharsHint: false })
+    window.localStorage.setItem('specialCharacters@' + this.props.from, this.defaultSpecialCharacters)
     setTimeout(() => { this.generateRandom() }, 50)
   }
 
@@ -71,7 +103,9 @@ export default class RandomPassword extends React.Component {
   }
 
   handleLengthChange = (event, value) => {
-    value = value || parseInt(event.target.value)
+    // 长度框清空时 parseInt('') 得 NaN，必须回退到旧值，否则钳制全部失效、生成空密码
+    value = value || parseInt(event.target.value, 10)
+    if (!Number.isFinite(value)) value = this.state.lengthValue
     if (value > 256) value = 256
     if (value < 1) value = 1
     this.setState({ lengthValue: value })
@@ -93,8 +127,16 @@ export default class RandomPassword extends React.Component {
     sourceStr += charTypes.includes('0-9') ? '0123456789' : ''
     sourceStr += charTypes.includes('*') ? this.state.specialCharacters : ''
     let passwordValue = ''
-    for (var i = 0; i < this.state.lengthValue; i++) {
-      passwordValue += sourceStr.charAt(Math.floor(Math.random() * sourceStr.length))
+    if (sourceStr.length > 0) {
+      try {
+        for (var i = 0; i < this.state.lengthValue; i++) {
+          passwordValue += sourceStr.charAt(secureRandomIndex(sourceStr.length))
+        }
+      } catch (e) {
+        // 安全随机源不可用时宁可不出密码，也不降级到 Math.random；清空旧值避免被误当成新密码
+        console.error('[RandomPassword] 安全随机源不可用，未生成密码', e)
+        passwordValue = ''
+      }
     }
     this.setState({ passwordValue })
   }
@@ -116,7 +158,7 @@ export default class RandomPassword extends React.Component {
   }
 
   render () {
-    const { specialCharacters, charTypes, lengthValue, passwordValue } = this.state
+    const { specialCharacters, charTypes, lengthValue, passwordValue, specialCharsHint } = this.state
     return (
       <div className='random-password'>
         <div>
@@ -137,7 +179,26 @@ export default class RandomPassword extends React.Component {
               />
               <FormControlLabel
                 control={<Checkbox checked={charTypes.includes('*')} onChange={this.handleCharChange} value='*' color='primary' />}
-                label={<TextField variant='standard' style={{ width: 240 }} disabled={!charTypes.includes('*')} value={specialCharacters} onKeyDown={this.handleKeyDownSpecialCharacters} onChange={this.handleChangeSpecialCharacters} />}
+                label={<TextField
+                  variant='standard'
+                  style={{ width: 240 }}
+                  disabled={!charTypes.includes('*')}
+                  value={specialCharacters}
+                  onKeyDown={this.handleKeyDownSpecialCharacters}
+                  onChange={this.handleChangeSpecialCharacters}
+                  helperText={specialCharsHint ? '已忽略非 ASCII 字符' : ''}
+                  InputProps={{
+                    endAdornment: specialCharacters !== this.defaultSpecialCharacters ? (
+                      <InputAdornment position='end'>
+                        <Tooltip title='恢复默认特殊字符' placement='top'>
+                          <IconButton tabIndex={-1} onClick={this.handleRestoreDefaultSpecialCharacters} size='small'>
+                            <RestoreIcon />
+                          </IconButton>
+                        </Tooltip>
+                      </InputAdornment>
+                    ) : null
+                  }}
+                />}
               />
             </FormGroup>
           </div>

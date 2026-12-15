@@ -1,5 +1,6 @@
 import React from 'react'
 import AccountForm from './AccountForm'
+import { hasOpenModal, isEditableTarget } from './shortcutGuard'
 
 export default class Search extends React.Component {
   state = {
@@ -11,6 +12,8 @@ export default class Search extends React.Component {
 
   keydownAction = (e) => {
     if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+      // 与 AccountArea 同一套判定：弹窗打开或焦点在输入类元素上时不切换结果行
+      if (hasOpenModal() || isEditableTarget(e.target)) return
       if (this.state.list.length < 2) return
       e.preventDefault()
       const { list, selectedIndex } = this.state
@@ -134,7 +137,8 @@ export default class Search extends React.Component {
         </div>
         <div className='search-form'>
           {
-            <AccountForm masterKey={masterKey} onUpdate={onAccountUpdate} decryptAccountDic={decryptAccountDic} data={list[selectedIndex].account} />
+            // key 按帐号 _id：切换结果行时重建表单实例，避免上一行的输入写进下一行的文档
+            <AccountForm key={list[selectedIndex].account._id} masterKey={masterKey} onUpdate={onAccountUpdate} decryptAccountDic={decryptAccountDic} data={list[selectedIndex].account} />
           }
         </div>
       </div>)

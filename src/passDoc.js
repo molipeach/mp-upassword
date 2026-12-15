@@ -41,3 +41,17 @@ export const commitPassDocSwitch = (newBody, currentRev) => {
   }
   return true
 }
+
+// 解锁态的数据钥匙是否已失效（fail-closed：任何异常状态都按失效处理），返回原因字符串或 null。
+// 门禁层回焦校验与 Home 写库前校验共用本判定，保证两处规则一致：
+// anchor   改密中断残留锚点：库里可能已有部分新钥密文，旧钥写回会让那些字段永久不可解
+//          （只比 verifier 会漏判——此时 passdoc 仍是旧哈希，正是 U24 要防的写回路径）
+// missing  passdoc 已被格式化
+// verifier 他端改密已切换哈希
+export const resolveKeyStaleReason = (verifier) => {
+  if (getPassDocNew()) return 'anchor'
+  const passDoc = getPassDoc()
+  if (!passDoc) return 'missing'
+  if (passDoc.verifier !== verifier) return 'verifier'
+  return null
+}

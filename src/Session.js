@@ -88,9 +88,19 @@ const markLocked = () => {
 }
 
 // 以解锁态离开插件（退出或切换 feature）：刷新滑动窗口计时锚点；
-// 未处于解锁态（失焦锁定中）时不刷新，锚点维持最近一次解锁态离开的时刻
+// 未处于解锁态（失焦锁定中）时不刷新，锚点维持最近一次解锁态离开的时刻；
+// 免密已过期的解锁态离开同样不刷新（2026-12-15 D1 边界修订）：过期判定是惰性的，
+// 停留在界面期间凭证不会被作废，若无此判断，会出现「状态行已到 0、关闭重开却
+// 获得满额免密」的展示与行为矛盾（001 方案 9.7）
 const markLeave = () => {
   if (session && session.unlocked) {
+    const minutes = getGraceMinutes()
+    if (minutes > 0 && Date.now() - session.anchor >= minutes * 60 * 1000) {
+      // 已过期：视为锁定态离开，锚点维持不变，下次进入由 restore 判过期并要求输密码；
+      // 凭证保留不清除（restore 是过期判定的唯一入口）
+      session.unlocked = false
+      return
+    }
     session.anchor = Date.now()
     mirror()
   }
@@ -166,8 +176,13 @@ const remainingMinutes = () => {
   return Math.max(0, Math.ceil((session.anchor + minutes * 60 * 1000 - Date.now()) / 60000))
 }
 
+// 免密凭证绑定的 verifier（只读）：供门禁层在 restore 作废凭证「之前」读取旧绑定值，
+// 以区分「凭证因他端改密被作废」与「从未解锁/已过期」，从而在重新进入时说明原因。
+// 无凭证返回 undefined；不产生任何作废副作用
+const getCredentialVerifier = () => (session ? session.verifier : undefined)
+
 // 模块加载即尝试恢复：覆盖「页面被宿主重载但进程存活」场景
 revive()
 logInfo('模块初始化' + (session ? '（含恢复凭证）' : ''))
 
-export default { start, markLocked, markLeave, clear, restore, getGraceMinutes, saveGraceMinutes, remainingMinutes }
+export default { start, markLocked, markLeave, clear, restore, getGraceMinutes, saveGraceMinutes, remainingMinutes, getCredentialVerifier }

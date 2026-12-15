@@ -9,42 +9,71 @@ import IconButton from '@mui/material/IconButton'
 import ArrowCircleDownIcon from '@mui/icons-material/ArrowCircleDown'
 import LockClockIcon from '@mui/icons-material/LockClock'
 
+// 分组选中态持久化键：值为分组 _id（位置 key 在排序/增删后会指向别的分组，
+// 运行时仍用位置 key 寻址，只在持久化边界换 _id）
+const SELECTED_GROUP_ID_STORAGE_KEY = 'grouptree.selectedGroupId'
+
+// 读取已展开分组 _id：损坏或非数组时按空数组处理并告警，不让脏 UI 状态阻断分组树渲染
+const readStoredExpandIds = () => {
+  try {
+    const raw = window.localStorage.getItem('grouptree.expandIds')
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) {
+      console.warn('[Tree] expandIds 不是数组，已按空处理', parsed)
+      return []
+    }
+    return parsed.filter(id => typeof id === 'string')
+  } catch (e) {
+    console.warn('[Tree] expandIds 解析失败，已按空处理', e)
+    return []
+  }
+}
+
 export default class Tree extends React.Component {
-  state={
-    expandIds: [],
+  state = {
+    // expandIds 的读取放在 state 初始化而不是 cDM：cDM 内 setState 尚未生效，
+    // 随后同步执行的 select() 会走 addExpandNode 改到旧数组，选中的父节点不展开
+    expandIds: readStoredExpandIds(),
     inputKey: '',
     selectedKey: ''
   }
 
+  // 按 _id 反查位置 key（拼法与 renderTree 一致）：key 只在本次挂载内有效，持久化一律存 _id
+  findKeyById = (id, childs = this.props.groupTree, parentKey = '') => {
+    for (let i = 0; i < childs.length; i++) {
+      const key = parentKey ? parentKey + '-' + i : '' + i
+      if (childs[i]._id === id) return key
+      if (childs[i].childs) {
+        const found = this.findKeyById(id, childs[i].childs, key)
+        if (found) return found
+      }
+    }
+    return ''
+  }
+
   componentDidMount () {
-    let expandIds = window.localStorage.getItem('grouptree.expandIds')
-    if (expandIds) {
-      expandIds = JSON.parse(expandIds)
-      this.setState({ expandIds })
-      setTimeout(() => {
-        if (this.props.groupIds && this.props.groupIds.length > 0) {
-          const newExpandIds = expandIds.filter(x => this.props.groupIds.includes(x))
-          if (newExpandIds.length !== expandIds.length) {
-            this.setState({ expandIds: newExpandIds })
-          }
+    // 废弃的旧键一次性清除，避免与新键并存造成误读
+    window.localStorage.removeItem('grouptree.selectedKey')
+    // 上次选中的分组按 _id 还原成当前位置 key；找不到（已删除/首次使用）时退回首个分组
+    const storedId = window.localStorage.getItem(SELECTED_GROUP_ID_STORAGE_KEY)
+    const key = (storedId && this.findKeyById(storedId)) || (this.props.groupTree.length > 0 ? '0' : '')
+    this.select(key)
+    // 装载 1s 后清理已删除分组的展开记录（既有逻辑，数据源改用 state）
+    setTimeout(() => {
+      if (this.props.groupIds && this.props.groupIds.length > 0) {
+        const newExpandIds = this.state.expandIds.filter(x => this.props.groupIds.includes(x))
+        if (newExpandIds.length !== this.state.expandIds.length) {
+          this.setState({ expandIds: newExpandIds })
         }
-      }, 1000)
-    }
-    const selectedKey = window.localStorage.getItem('grouptree.selectedKey')
-    if (selectedKey) {
-      setTimeout(() => { this.select(selectedKey) }, 10)
-    } else {
-      setTimeout(() => {
-        if (this.props.groupTree && this.props.groupTree.length > 0) {
-          this.select('0')
-        }
-      }, 10)
-    }
+      }
+    }, 1000)
   }
 
   componentWillUnmount () {
     window.localStorage.setItem('grouptree.expandIds', JSON.stringify(this.state.expandIds))
-    window.localStorage.setItem('grouptree.selectedKey', this.state.selectedKey)
+    const node = this.getNode(this.state.selectedKey)
+    window.localStorage.setItem(SELECTED_GROUP_ID_STORAGE_KEY, node ? node._id : '')
   }
 
   getNode = (key) => {

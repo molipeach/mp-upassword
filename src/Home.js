@@ -9,8 +9,11 @@ import SnackbarMessage from './SnackbarMessage'
 import ExportDialog from './ExportDialog'
 import GraceSettingDialog from './GraceSettingDialog'
 import Session from './Session'
+import { resolveKeyStaleReason } from './passDoc'
 
 class Home extends React.Component {
+  // 卸载守卫：componentWillUnmount 期间不再回调门禁层（避免在已卸载的父组件上 setState）
+  unmounting = false
   state = {
     selectedGroupId: '',
     sortedGroup: [],
@@ -35,9 +38,12 @@ class Home extends React.Component {
     this.detectLiveTimeout = null
   }
 
-  // 免密剩余分钟数（Badge 角标数据源）：挂载、回焦与每 60s 各刷新一次
+  // 免密剩余分钟数（状态行数据源）：挂载、回焦与每 60s 各刷新一次。
+  // 值未变化时不提交：无条件 setState 会让整棵 Home 子树重渲染（选中项被重置问题的触发源之一）
   handleGraceTick = () => {
-    this.setState({ graceRemaining: Session.remainingMinutes() })
+    const graceRemaining = Session.remainingMinutes()
+    if (graceRemaining === this.state.graceRemaining) return
+    this.setState({ graceRemaining })
   }
 
   componentDidMount () {
@@ -106,14 +112,19 @@ class Home extends React.Component {
     this.setState({ groupTree, groupIds, group2Accounts, decryptAccountDic })
     window.addEventListener('blur', this.handleDetectLive)
     window.addEventListener('focus', this.handleClearDetectLiveTimeout)
+    // 第三参 isFocus=false：进入插件后不把焦点锁在顶部子输入框，页面才能直接接收方向键与 Ctrl+N；
+    // 需要搜索时用户点击子输入框即可（AccountArea 的 Ctrl+N 分支保留 subInputBlur 作兜底）
     window.utools.setSubInput(({ text }) => {
       this.setState({ searchKey: text })
-    }, '标题/用户名搜索')
+    }, '标题/用户名搜索', false)
   }
 
   componentWillUnmount () {
+    this.unmounting = true
     const { group2Accounts, sortedGroup } = this.state
-    if (sortedGroup.length > 0) {
+    // 排序落库写的是整份内存文档：钥匙失效（他端改密/锚点残留）时跳过，
+    // 避免用旧钥密文回写覆盖他端的新钥数据
+    if (!resolveKeyStaleReason(this.props.verifier) && sortedGroup.length > 0) {
       for (const groupId of sortedGroup) {
         if (groupId in group2Accounts) {
           const length = group2Accounts[groupId].length
@@ -190,6 +201,12 @@ class Home extends React.Component {
   handleAccountCreate = () => {
     const { selectedGroupId, group2Accounts, decryptAccountDic } = this.state
     if (!selectedGroupId) return
+    // 写库前核对钥匙（含改密锚点）：解锁期间他端改密或出现中断锚点时，旧钥密文不允许落库
+    const staleReason = resolveKeyStaleReason(this.props.verifier)
+    if (staleReason) {
+      this.props.onVerifierMismatch(staleReason)
+      return
+    }
     const dateNow = Date.now()
     const newAccount = {
       _id: 'account/' + dateNow,
@@ -215,9 +232,19 @@ class Home extends React.Component {
     }
     decryptAccountDic[newAccount._id] = { account: newAccount }
     this.setState({ selectedGroupId })
+    // 返回新帐号供 AccountArea 显式选中：未选分组/写库失败的出口返回 undefined，
+    // 调用方据此不选中、不聚焦标题框
+    return newAccount
   }
 
   handleAccountUpdate = (account) => {
+    // 写库前核对钥匙（含改密锚点）：解锁期间他端改密或出现中断锚点时，
+    // 旧钥密文写回会让字段对新密码永久不可解，拒绝写入并回到密码页
+    const staleReason = resolveKeyStaleReason(this.props.verifier)
+    if (staleReason) {
+      if (!this.unmounting) this.props.onVerifierMismatch(staleReason)
+      return
+    }
     const result = window.utools.db.put(account)
     if (result.ok) {
       account._rev = result.rev
